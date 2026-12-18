@@ -1,0 +1,41 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  lint:
+    name: PHP lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+      - name: Syntax check every PHP file
+        run: find . -name '*.php' -print0 | xargs -0 -n1 php -l
+
+  smoke:
+    name: Docker smoke test
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the stack
+        run: docker compose up -d --build --wait
+      - name: Pages respond and the database is seeded
+        run: |
+          for page in index.php green.php about.php register.php login.php feedback.php assistant.php; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:8080/$page")
+            echo "$page -> $code"; [ "$code" = "200" ]
+          done
+          curl -fs http://localhost:8080/green.php | grep -q "Saudi Green Initiative"
+          curl -fs "http://localhost:8080/api/check_username.php?u=nobody" | grep -q '"available":true'
+      - name: Logs on failure
+        if: failure()
+        run: docker compose logs
+      - name: Stop the stack
+        if: always()
+        run: docker compose down -v
